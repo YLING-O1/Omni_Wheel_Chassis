@@ -104,7 +104,7 @@ extern Struct_CAN_Manage_Object CAN1_Manage_Object;
 extern Struct_CAN_Manage_Object CAN2_Manage_Object;
 extern Struct_CAN_Manage_Object CAN3_Manage_Object;
 
-void FDCAN_Filter_Mask_Config(FDCAN_HandleTypeDef *hfdcan, uint32_t filter_id, uint32_t mask_id);
+void FDCAN_Filter_Config(FDCAN_HandleTypeDef *hfdcan, uint8_t index, uint8_t type, uint32_t id1, uint32_t id2);
 void CAN_Init(FDCAN_HandleTypeDef *hfdcan, CAN_Call_Back Callback_Function);
 uint8_t CAN_Send_Data(FDCAN_HandleTypeDef *hfdcan, uint16_t ID, uint8_t *Data, uint32_t Length);
 

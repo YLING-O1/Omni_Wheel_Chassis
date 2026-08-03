@@ -74,11 +74,10 @@ float RF_Torque = 0.0f;
 
 float LF_Omega = 0.0f;
 float LB_Omega = 0.0f;
-
 float RB_Omega = 0.0f;
 float RF_Omega = 0.0f;
 
-Struct_Chassis_Config Omni_Chassis_Config = {.r_center = 0.21f, .R = 0.0625f, .max_omega = 45.0f, .max_torque = 2.7f};
+Struct_Chassis_Config Omni_Chassis_Config = {.r_center = 0.2125f, .R = 0.065f, .max_omega = 45.0f, .max_torque = 2.7f};
 Struct_Target_Velocity Omni_Target_Velocity;
 Struct_Wheel_Velocity Omni_Wheel_Velocity;
 
@@ -222,7 +221,7 @@ int main(void)
   PID_Init(&RF_M3508.PID_Omega, 2000.0f, 0.0f, 0.0f, 0.0f, 8192.0f, 8192.0f,
            0.001f, 0.0f, 5.0f, 15.0f, 0.0f, 1);
 
-  FDCAN_Filter_Mask_Config(&hfdcan1, 0x200, 0x7F8);
+  FDCAN_Filter_Config(&hfdcan1, 0, FDCAN_FILTER_MASK, 0x200, 0x7F8);
   CAN_Init(&hfdcan1, DJI_RM_CAN_Callback);
   HAL_TIM_Base_Start_IT(&htim7);
   /* USER CODE END 2 */

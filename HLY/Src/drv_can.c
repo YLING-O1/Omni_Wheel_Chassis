@@ -59,20 +59,25 @@ static Struct_CAN_Manage_Object *CAN_Get_Manage_Object(FDCAN_HandleTypeDef *hfdc
  * @brief 配置CAN的滤波器
  *
  * @param hfdcan FDCAN句柄
- * @param filter_id 滤波器ID
- * @param mask_id 掩码ID
+ * @param index 滤波器编号索引
+ * @param type 滤波器类型,FDCAN_FILTER_RANGE(范围模式)，
+ *                      FDCAN_FILTER_DUAL(双ID模式)，
+ *                      FDCAN_FILTER_MASK(掩码模式)，
+ *                      FDCAN_FILTER_RANGE_NO_EIDM(不应用全局扩展 ID 掩码的范围模式)
+ * @param id1 ID参数1
+ * @param id2 ID参数2
  */
-void FDCAN_Filter_Mask_Config(FDCAN_HandleTypeDef *hfdcan, uint32_t filter_id, uint32_t mask_id)
+void FDCAN_Filter_Config(FDCAN_HandleTypeDef *hfdcan, uint8_t index, uint8_t type, uint32_t id1, uint32_t id2)
 {
     //自定义滤波器结构体名称
     FDCAN_FilterTypeDef FDCAN_filter_mask_structure = {0};
 
     FDCAN_filter_mask_structure.IdType = FDCAN_STANDARD_ID;
-    FDCAN_filter_mask_structure.FilterIndex = 0;
-    FDCAN_filter_mask_structure.FilterType = FDCAN_FILTER_MASK;
+    FDCAN_filter_mask_structure.FilterIndex = index;
+    FDCAN_filter_mask_structure.FilterType = type;
     FDCAN_filter_mask_structure.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-    FDCAN_filter_mask_structure.FilterID1 = filter_id;
-    FDCAN_filter_mask_structure.FilterID2 = mask_id;
+    FDCAN_filter_mask_structure.FilterID1 = id1;
+    FDCAN_filter_mask_structure.FilterID2 = id2;
     FDCAN_filter_mask_structure.RxBufferIndex = 0;
     FDCAN_filter_mask_structure.IsCalibrationMsg = 0;
 
@@ -84,10 +89,10 @@ void FDCAN_Filter_Mask_Config(FDCAN_HandleTypeDef *hfdcan, uint32_t filter_id, u
                                          FDCAN_FILTER_REMOTE);
 
     HAL_FDCAN_ActivateNotification(hfdcan, FDCAN_IT_RX_FIFO0_NEW_MESSAGE |
-                                                  FDCAN_IT_BUS_OFF |
-                                                  FDCAN_IT_ERROR_PASSIVE |
-                                                  FDCAN_IT_ARB_PROTOCOL_ERROR |
-                                                  FDCAN_IT_DATA_PROTOCOL_ERROR, 0U);
+                                                   FDCAN_IT_BUS_OFF |
+                                                   FDCAN_IT_ERROR_PASSIVE |
+                                                   FDCAN_IT_ARB_PROTOCOL_ERROR |
+                                                   FDCAN_IT_DATA_PROTOCOL_ERROR, 0U);
 }
 
 /**
@@ -106,11 +111,6 @@ void CAN_Init(FDCAN_HandleTypeDef *hfdcan, CAN_Call_Back Callback_Function)
     manage_object->CAN_Handler = hfdcan;
     manage_object->Callback_Function = Callback_Function;
 
-    // 激活 FIFO0 和 FIFO1 的新消息接收中断,在FDCAN_Filter_Mask_Config中已经激活
-    // HAL_FDCAN_ActivateNotification(hfdcan, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
-    // HAL_FDCAN_ActivateNotification(hfdcan, FDCAN_IT_RX_FIFO1_NEW_MESSAGE, 0);
-
-    // FDCAN_Filter_Mask_Config(hfdcan, 0x200, 0x70F);
     HAL_FDCAN_Start(hfdcan);
 }
 
@@ -142,7 +142,7 @@ uint8_t CAN_Send_Data(FDCAN_HandleTypeDef *hfdcan, uint16_t ID, uint8_t *Data, u
     tx_header.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
     tx_header.MessageMarker = 0;
 
-    // //假设你要发送 64 字节的 FD 报文，并且开启波特率切换提速
+    //假设你要发送 64 字节的 FD 报文，并且开启波特率切换提速
     // tx_header.DataLength = FDCAN_DLC_BYTES_64;     // 数据长度改为 64 字节
     // tx_header.FDFormat = FDCAN_FD_CAN;             // 开启 CAN-FD 格式
     // tx_header.BitRateSwitch = FDCAN_BRS_ON;        // 开启波特率切换 (数据段会按高速发送)
@@ -398,6 +398,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 {
     Struct_CAN_Manage_Object *manage_object = CAN_Get_Manage_Object(hfdcan);
 
+    //可以使用RxFifo0ITs这个参数判断是哪个中断出了问题
     (void)RxFifo0ITs;
 
     if (manage_object == NULL)
@@ -405,6 +406,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
         return;
     }
 
+    //CAN通信是高速的通信方式，CPU可能没有第一时间响应CAN中断，导致这段时间里FIFO0里积压了多条报文
     while (HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &manage_object->Rx_Frame.Rx_Header,
                                   manage_object->Rx_Frame.Rx_Data) == HAL_OK)
     {
