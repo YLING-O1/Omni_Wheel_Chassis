@@ -29,10 +29,10 @@ void Power_Control_Init(Struct_Power_Control* power_ctrl,
 /**
  * @brief 底盘单电机功率估计值计算
  *
- * 基于电机的当前电流和速度值估算其消耗的电功率
+ * 基于电机的目标电流和当前速度值估算其消耗的电功率
  *
  * @param config 功率估计参数
- * @param state 电机当前状态（电流和角速度）
+ * @param state 电机预测状态（电流和角速度）
  * @return float 估计的单电机功率 (单位: W)
  */
 float Estimate_Single_Motor_Power(const Struct_Power_Estimate_Config* config,
@@ -62,7 +62,7 @@ float Estimate_Single_Motor_Power(const Struct_Power_Estimate_Config* config,
  * @param max_power           最大功率（作为PID的 Target）
  * @param current_power       当前功率（作为PID的 Now）
  * @param referee_limit_power 裁判系统限制功率
- * @param motors_state        底盘四个电机当前的电流和速度值
+ * @param motors_state        底盘四个电机目标电流和当前速度
  * @return float              底盘各电机功率衰减因数 (范围: 0.0 ~ 1.0)
  */
 float Calculate_Power_Attenuation_Factor(Struct_Power_Control* power_ctrl,
@@ -104,21 +104,36 @@ float Calculate_Power_Attenuation_Factor(Struct_Power_Control* power_ctrl,
     float est_p_RB = Estimate_Single_Motor_Power(&(power_ctrl->estimate_config), &(motors_state->RB));
     float est_p_RF = Estimate_Single_Motor_Power(&(power_ctrl->estimate_config), &(motors_state->RF));
 
-    // 预测的底盘总需求功率
-    float estimated_total_power = est_p_LF + est_p_LB + est_p_RB + est_p_RF;
+    // 预测的底盘总需求功率,耗电功率与回流功率分开累加
+    float estimated_power[4] = {est_p_LF, est_p_LB, est_p_RB, est_p_RF};
+    float positive_power_sum = 0.0f;
+    float negative_power_sum = 0.0f;
+
+    for (int i = 0; i < 4; ++i)
+    {
+        if (estimated_power[i] > 0.0f)
+        {
+            positive_power_sum += estimated_power[i];
+        }
+        else
+        {
+            negative_power_sum += estimated_power[i];
+        }
+    }
+
+    float estimated_total_power = positive_power_sum + negative_power_sum;
 
     // ==============================================================
-    // 4. 底盘电机整体功率重分配算法 (输出 0~1 的衰减因数)
+    // 4. 底盘电机整体功率重分配算法
     // ==============================================================
-    float scale_factor = 1.0f; // 默认不衰减
+    float scale_factor = 1.0f;
 
-    // 如果预测所需总功率 大于 允许的目标总功率，则需要按比例衰减
     if (estimated_total_power > allowed_total_power)
     {
-        // 防止除数为0的容错处理
-        if (estimated_total_power > 0.001f)
+        // 发电电机保持不变,只衰减耗电电机
+        if (positive_power_sum > 0.001f)
         {
-            scale_factor = allowed_total_power / estimated_total_power;
+            scale_factor = (allowed_total_power - negative_power_sum) / positive_power_sum;
         }
         else
         {
@@ -165,9 +180,9 @@ void Maclaurin_Power_Control_Init(Struct_Maclaurin_Power_Control* power_ctrl,
 /**
  * @brief 底盘单电机功率估计值计算 (基于 Maclaurin 展开)
  *
- * 基于理论课件中的二元函数二阶 Maclaurin 展开，利用相电流和本体角速度估算功率。
+ * 基于理论课件中的二元函数二阶 Maclaurin 展开，利用相电流和本体角速度估算功率
  * 公式：P = k0 + k1 * I + k2 * ω + k3 * I * ω + k4 * I^2 + k5 * ω^2
- * 注意：角速度应当是不带减速箱的本体角速度值，且 I 是电机反馈回来的相电流。
+ * 注意：角速度应当是不带减速箱的本体角速度值，且 I 是本周期解算后待下发的目标电流
  *
  * @param config 功率估计模型配置参数 (由最小二乘法离线拟合得出)
  * @param state 电机当前状态（电流和角速度）
@@ -200,9 +215,9 @@ float Estimate_Single_Motor_Power_Maclaurin(const Struct_Maclaurin_Estimate_Conf
  *
  * @param power_ctrl          功率控制综合句柄
  * @param max_power           最大功率（作为PID的 Target）
- * @param current_power       当前功率（作为PID的 Now）
+ * @param current_power       当前实际功率（作为PID的 Now）
  * @param referee_limit_power 裁判系统限制功率
- * @param motors_state        底盘四个电机当前的电流和速度值
+ * @param motors_state        底盘四个电机目标电流和当前速度
  * @return float              底盘各电机功率衰减因数 (范围: 0.0 ~ 1.0)
  */
 float Calculate_Maclaurin_Power_Attenuation(Struct_Maclaurin_Power_Control* power_ctrl,
@@ -240,39 +255,58 @@ float Calculate_Maclaurin_Power_Attenuation(Struct_Maclaurin_Power_Control* powe
     float est_p_RB = Estimate_Single_Motor_Power_Maclaurin(&(power_ctrl->estimate_config), &(motors_state->RB));
     float est_p_RF = Estimate_Single_Motor_Power_Maclaurin(&(power_ctrl->estimate_config), &(motors_state->RF));
 
-    // 预测的底盘总需求功率
-    float estimated_total_power = est_p_LF + est_p_LB + est_p_RB + est_p_RF;
+    float estimated_power[4] = {est_p_LF, est_p_LB, est_p_RB, est_p_RF};
 
     // ==============================================================
-    // 4. 底盘电机整体功率重分配算法 (输出 0~1 的衰减因数)
+    // 4. 分别累加耗电功率和回流功率
     // ==============================================================
-    float scale_factor = 1.0f; // 默认不衰减
+    float positive_power_sum = 0.0f;
+    float negative_power_sum = 0.0f;
 
-    // 如果预测所需总功率 大于 允许的目标总功率，则需要按比例衰减
-    if (estimated_total_power > allowed_total_power)
+    for (int i = 0; i < 4; ++i)
     {
-        // 防止除数为0的容错处理
-        if (estimated_total_power > 0.001f)
+        if (estimated_power[i] > 0.0f)
         {
-            scale_factor = allowed_total_power / estimated_total_power;
+            positive_power_sum += estimated_power[i];
         }
         else
         {
-            scale_factor = 0.0f;
+            negative_power_sum += estimated_power[i];
         }
     }
 
-    // 限幅防护，严格保证输出范围在 [0.0, 1.0] 之间
-    if (scale_factor > 1.0f)
+    float estimated_total_power = positive_power_sum + negative_power_sum;
+
+    // 总需求没有超限，不进行功率衰减
+    if (estimated_total_power <= allowed_total_power)
     {
-        scale_factor = 1.0f;
-    }
-    else if (scale_factor < 0.0f)
-    {
-        scale_factor = 0.0f;
+        return 1.0f;
     }
 
-    return scale_factor;
+    // 理论上总功率超限时，positive_power_sum 必然大于 0
+    if (positive_power_sum <= 0.001f)
+    {
+        return 0.0f;
+    }
+
+    // ==============================================================
+    // 5. 保持回流功率不变，求耗电电机的功率衰减因数
+    // 回流功率 + rho × 耗电功率 = 限制功率（rho是“功率衰减因数”，表示耗电电机最终允许保留多少比例的原始功率）
+    // negative_power_sum + rho * positive_power_sum = allowed_total_power
+    // ==============================================================
+    float power_attenuation_factor = (allowed_total_power - negative_power_sum) / positive_power_sum;
+
+    // 限制到 [0, 1]
+    if (power_attenuation_factor > 1.0f)
+    {
+        power_attenuation_factor = 1.0f;
+    }
+    else if (power_attenuation_factor < 0.0f)
+    {
+        power_attenuation_factor = 0.0f;
+    }
+
+    return power_attenuation_factor;
 }
 
 /**
@@ -288,17 +322,38 @@ static float Math_Solve_Eta(float a, float b, float c)
     // 1. 退化为一元一次方程的情况
     if (fabsf(a) < 1e-6f)
     {
-        if (fabsf(b) < 1e-6f) return 0.0f;
+        if (fabsf(b) < 1e-6f)
+        {
+            // 0 = 0 时任意 eta 都成立,优先保持原始输出
+            if (fabsf(c) < 1e-6f)
+            {
+                return 1.0f;
+            }
+            return 0.0f;
+        }
+
         float eta = -c / b;
-        if (eta >= 0.0f && eta <= 1.0f) return eta;
+        if (eta >= 0.0f && eta <= 1.0f)
+        {
+            return eta;
+        }
         return 0.0f;
     }
 
     // 2. 计算判别式 delta
     float delta = b * b - 4.0f * a * c;
+
     if (delta < 0.0f)
     {
-        return 0.0f; // 无解,说明电机未工作在合理范围,直接返回0限制输出
+        // 容忍浮点运算产生的微小负数
+        if (delta > -1e-6f)
+        {
+            delta = 0.0f;
+        }
+        else
+        {
+            return 0.0f;
+        }
     }
 
     // 3. 求两根
@@ -306,29 +361,29 @@ static float Math_Solve_Eta(float a, float b, float c)
     float eta1 = (-b + sqrt_delta) / (2.0f * a);
     float eta2 = (-b - sqrt_delta) / (2.0f * a);
 
-    // 4. 判断有效解,要求在 [0, 1] 内
+    // 4. 筛选 [0, 1] 范围内的有效解
     float valid_eta = 0.0f;
     int valid_count = 0;
+
     if (eta1 >= 0.0f && eta1 <= 1.0f)
     {
         valid_eta = eta1;
         valid_count++;
     }
+
     if (eta2 >= 0.0f && eta2 <= 1.0f)
     {
         if (valid_count == 0)
         {
             valid_eta = eta2;
-            valid_count++;
         }
         else
         {
-
-            // 如果有两个解都在 0~1 之间,取较大的那个
+            // 两个解都有效时取较大的解，尽可能保留动力
             valid_eta = (eta1 > eta2) ? eta1 : eta2;
-            valid_count++;
         }
     }
+
     return valid_eta;
 }
 
@@ -348,7 +403,7 @@ static float Math_Solve_Eta(float a, float b, float c)
 * @param max_power 最大功率限制
 * @param current_power 当前功率
 * @param referee_limit_power 裁判系统限制功率
-* @param motors_state 底盘电机状态结构体指针
+* @param motors_state 底盘四个电机目标电流和当前速度
 * @return float 返回衰减系数
 */
 float Calculate_Maclaurin_Current_Attenuation(Struct_Maclaurin_Power_Control* power_ctrl,

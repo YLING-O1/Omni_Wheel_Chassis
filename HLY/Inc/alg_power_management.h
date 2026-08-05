@@ -11,7 +11,7 @@
 typedef struct
 {
     float omega;   // 电机当前角速度 (单位: rad/s)
-    float current; // 电机当前转矩电流 (单位: A，或归一化的控制量)
+    float current; // 电机本周期待下发的目标转矩电流 (单位: A，或归一化的控制量)
 }Struct_Motor_State;
 
 // 底盘四个电机的整体状态
